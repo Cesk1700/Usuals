@@ -1,0 +1,16 @@
+# Render reads this when you choose New > Blueprint. Or make a Web Service by hand with the same two commands.
+services:
+  - type: web
+    name: the-usuals
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+# On a paid plan you can add a disk so scores and looks survive every restart:
+#    disk: { name: data, mountPath: /data, sizeGB: 1 }
+#    and an env var DATA_DIR = /data

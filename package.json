@@ -1,0 +1,15 @@
+{
+  "name": "the-usuals-arcade",
+  "version": "5.0.1",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node --max-old-space-size=400 server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
