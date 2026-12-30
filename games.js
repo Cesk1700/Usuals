@@ -41,7 +41,7 @@ function quiz(bank, name) {
   const START = 15000, SHOW = 4500, N = 10;
   const deal = (st, ctx) => { const q = nextQuestion(st, ctx); st.i++; st.ph = 'ask'; st.ans = {}; st.q = q; st.used.push({ id: q.id, k: q.k, a: q.a }); ctx.mark(q.id); ctx.recent.push(norm(q.a)); if (ctx.recent.length > 40) ctx.recent.shift(); st.opts = shuffle([q.a, ...q.w]); if (q.k === 'year') st.opts.sort(); st.dl = ctx.now + START; };
   return {
-    name, min: 1, max: 8, simul: 1,
+    name, min: 1, max: 8, simul: 1, late(st, id) { st.sc[id] = 0; },
     init(ctx) { const st = { bank, i: -1, used: [], hit: [], sc: {}, got: {} }; ctx.ids.forEach(id => st.sc[id] = 0); deal(st, ctx); return st; },
     act(st, id, a, ctx) {
       if (st.ph !== 'ask' || a.t !== 'pick' || st.ans[id] || !(int(a.k) >= 0 && a.k < 4)) return;
@@ -134,6 +134,7 @@ function pickPrompts(ctx) {                                                  // 
 }
 const deepGame = () => ({
   name: 'Rock Bottom', min: 1, max: 8, simul: 1,
+  late(st, id) { st.sc[id] = 0; st.grid[id] = Array(st.i + (st.ph === 'show' ? 1 : 0)).fill(-1); },
   init(ctx) { const st = { ps: pickPrompts(ctx), i: 0, sc: {}, grid: {}, ans: {} }; ctx.ids.forEach(id => { st.sc[id] = 0; st.grid[id] = []; }); this.ask(st, ctx); return st; },
   ask(st, ctx) { st.ph = 'pre'; st.ans = {}; st.miss = {}; st.rdy = {}; st.dl = ctx.now + 3000; ctx.mark('d' + hash(Data().deep[st.ps[st.i]][0])); },
   act(st, id, a, ctx) {
@@ -143,7 +144,7 @@ const deepGame = () => ({
     const x = a.x.trim().slice(0, 50); if (!x) return; const r = dive(st.ps[st.i], x); if (r) st.ans[id] = { x, r }; else { st.miss[id] = { x, k: ((st.miss[id] || {}).k || 0) + 1 }; if (ctx.unknown) ctx.unknown(st.ps[st.i], x, id, st.miss[id]); } return true;
   },
   found(st, i, id, x, r) {                                                   // the second opinion came back
-    if (st.ps[st.i] !== i || st.ph !== 'ask' || st.ans[id]) return false; st.ans[id] = { x, r }; return true;
+    if (st.ps[st.i] !== i || st.ph !== 'ask' || st.ans[id] || !has(st.sc, id)) return false; st.ans[id] = { x, r }; return true;
   },
   tick(st, ctx) {
     if (st.ph === 'pre' && ctx.now >= st.dl) { st.ph = 'ask'; st.dl = ctx.now + 25000; return true; }
@@ -166,7 +167,7 @@ const deep = deepGame();
 
 /* ================= Most Likely To ================= */
 const likely = {
-  name: 'Most Likely To', min: 2, max: 8, simul: 1,
+  name: 'Most Likely To', min: 2, max: 8, simul: 1, late(st, id) { st.sc[id] = 0; },
   init(ctx) {
     const ps = shuffle(Data().likely).map(x => [x, ctx.met('l' + hash(x))]).sort((a, b) => a[1] - b[1]).slice(0, 8).map(x => x[0]); ps.forEach(x => ctx.mark('l' + hash(x)));
     const st = { ps, i: 0, ph: 'ask', ans: {}, sc: {}, tally: {}, dl: ctx.now + 25000 }; ctx.ids.forEach(id => st.sc[id] = 0); return st;
@@ -310,6 +311,10 @@ const isl = {
     if (!st.ph.startsWith('set')) { while (st.ph !== 'main' && k++ < 8) { if (st.ph === 'disc') Object.keys(st.need).forEach(o => isl.drop(st, o, isl.spare(st, o), ctx)); else isl.act(st, id, st.ph === 'roll' ? { t: 'roll' } : isl.bot(st, id), ctx); } if (!st.over) isl.act(st, id, { t: 'end' }, ctx); } else isl.act(st, id, isl.bot(st, id), ctx);
     st.dl = ctx.now + ISL_TURN; return true;
   },
+  away(st, id) {                                                             // an empty chair does what it has to and nothing else: no building, no trading
+    if (id !== st.order[st.turn] && st.ph !== 'disc') return st.offer && !st.offer.no.includes(id) ? { t: 'refuse' } : undefined;
+    if (st.ph === 'roll') return { t: 'roll' }; if (st.ph === 'main') return { t: 'end' }; return isl.bot(st, id);
+  },
   bot(st, id) {
     const { H, V, E } = geo(st.R), me = st.order[st.turn], h = st.hand[id];
     if (st.ph === 'disc') return has(st.need, id) ? { t: 'disc', c: isl.spare(st, id) } : undefined;
@@ -359,6 +364,7 @@ const isl = {
 // zones 0-5: top left, top middle, top right, low left, low middle, low right
 const pens = {
   name: 'Twelve Yards', min: 2, max: 8, simul: 1,
+  late(st, id) { const o = st.order, gk = o[st.i % o.length]; st.sc[id] = 0; o.push(id); while (o[st.i % o.length] !== gk) o.push(o.shift()); },   // whoever is in goal stays in goal
   init(ctx) { const order = shuffle(ctx.ids), n = order.length; const st = { order, i: 0, n: n <= 3 ? n * 3 : n <= 5 ? n * 2 : n, ph: 'ask', ans: {}, sc: {}, dl: ctx.now + 12000 }; order.forEach(id => st.sc[id] = 0); return st; },
   act(st, id, a) { if (st.ph !== 'ask' || a.t !== 'zone' || has(st.ans, id) || !(int(a.k) >= 0 && a.k < 6)) return; st.ans[id] = a.k; return true; },
   tick(st, ctx) {
@@ -404,6 +410,7 @@ function putt(hole, x, y, ang, pow) {
 }
 const golf = {
   name: 'The Nico Open', min: 1, max: 8, simul: 1,
+  late(st, id) { const C = Object.values(st.card), n = st.i + (st.ph === 'show' ? 1 : 0); st.card[id] = Array.from({ length: n }, (_, h) => Math.ceil(C.reduce((a, c) => a + (c[h] || 0), 0) / Math.max(1, C.length))); if (st.ph === 'play') st.b[id] = { x: HOLES[st.i].tee[0], y: HOLES[st.i].tee[1], s: 0, done: 0, k: 0, busy: 0, path: null }; },   // the holes they missed cost the table's average
   init(ctx) { const st = { i: 0, card: {}, dl: 0 }; ctx.ids.forEach(id => st.card[id] = []); golf.tee(st, ctx); return st; },
   tee(st, ctx) { st.ph = 'play'; st.b = {}; for (const id in st.card) st.b[id] = { x: HOLES[st.i].tee[0], y: HOLES[st.i].tee[1], s: 0, done: 0, k: 0, busy: 0, path: null }; st.dl = ctx.now + 90000; },
   act(st, id, a, ctx) {
@@ -455,16 +462,39 @@ class Room {
     const inG = this.game ? this.game.ids : this.players.map(p => p.id), at = inG.map(id => this.p(id)).filter(Boolean), hum = at.filter(p => !p.bot && p.on);
     return { now, unknown: this.onUnknown ? (i, x, id, m) => this.onUnknown(this, i, x, id, m) : null, host: this.host, ids: inG, players: this.players, live: at.filter(p => seated(p, now)).map(p => p.id), humans: hum.map(p => p.id), crew: hum.map(p => p.member), recent: this.recent, met: id => hum.reduce((n, p) => n + this.memOf(p).has(id), 0), mark: id => hum.forEach(p => { const m = this.memOf(p); m.delete(id); m.add(id); if (m.size > 9000) m.delete(m.values().next().value); }) };
   }
+  /* Seats. A seat belongs to a person, not to a phone: leaving, losing signal or changing device never loses what was in front of you.
+     Someone new who arrives mid-game takes over a bot, with whatever that bot had; in games where everybody plays at once they simply sit down. */
+  rekey(a, b) { for (const k of ['players', 'game', 'votes', 'host', 'owner', 'fx', 'chat', 'result', 'felt', 'later']) if (this[k]) this[k] = JSON.parse(JSON.stringify(this[k]).split(JSON.stringify(a)).join(JSON.stringify(b))); const m = this.game && this.game.key === 'deep' && this.game.st.miss; for (const k in m) m[k].w = 0; }
+  seatFor(prof) { return this.p(prof.id) || (this.players.find(q => !q.bot && !q.on && q.member === prof.member && (prof.member !== 'guest' || (q.name === prof.name && q.name !== 'Guest')))); }
+  standing(id) {                                                             // what is waiting for them, in words
+    const g = this.game, st = g && g.st, n = (k, w) => `${k.toLocaleString('en')} ${w}${k === 1 ? '' : 's'}`; if (!g || !g.ids.includes(id)) return '';
+    if (g.key === 'poker') return n((st.chips[id] || 0) + (st.ph === 'show' ? 0 : st.put[id] || 0), 'chip'); if (g.key === 'beef') return n(Object.values(st.own).filter(o => o === id).length, 'land'); if (g.key === 'isl') return n(st.vp[id] || 0, 'point'); if (g.key === 'golf') return n(st.card[id].reduce((x, y) => x + y, 0), 'stroke'); if (g.key === 'deep') return n((st.sc[id] || 0) * 10, 'metre'); return n(st.sc[id] || 0, 'point');
+  }
+  alive(id) { const g = this.game, st = g.st; return g.key === 'poker' ? st.chips[id] + (st.put[id] || 0) > 0 && !st.out.includes(id) : g.key === 'beef' ? Object.values(st.own).includes(id) : true; }
+  tell(x) { this.news = { k: ((this.news || {}).k || 0) + 1, x }; }
   join(prof) {
-    let p = this.p(prof.id); if (!p) { if (this.players.length >= 8) { const b = !this.game && this.players.findIndex(q => q.bot); if (b === false || b < 0) return 'That table is full'; this.players.splice(b, 1); } p = { id: prof.id, bot: false }; this.players.push(p); }
-    Object.assign(p, { name: prof.name, member: prof.member, look: prof.look, on: true, left: false }); if (!this.host || !this.p(this.host) || !this.p(this.host).on) this.host = p.id; this.bump();
+    let p = this.p(prof.id); const now = Date.now(), g = this.game;
+    if (!p && (p = this.seatFor(prof))) { this.rekey(p.id, prof.id); p = this.p(prof.id); }        // same person, new phone
+    if (p) { const was = !p.on, had = this.standing(p.id); if (was && (p.left || now - (p.offAt || 0) > 15000)) this.tell(`${p.name} is back${had ? ` with ${had}` : ''}`); if (g) { prof = { ...prof, name: p.name, member: p.member }; } }
+    else {
+      const bots = this.players.filter(q => q.bot), pickBot = L => L.find(q => q.member === prof.member) || L.find(q => q.auto) || L[0], twin = this.players.filter(q => !q.bot && q.name.replace(/ \d$/, '') === prof.name).length; if (twin) prof = { ...prof, name: `${prof.name} ${twin + 1}` };
+      const b = g ? pickBot(bots.filter(q => g.ids.includes(q.id) && this.alive(q.id))) : bots.find(q => q.auto || q.member === prof.member) || (this.players.length >= 8 && bots[0]);
+      if (b) { const from = b.name, id = b.id; this.rekey(id, prof.id); p = this.p(prof.id); p.bot = false; delete p.auto; const had = this.standing(p.id); this.tell(g ? `${prof.name} is in and takes over ${from === prof.name ? 'from the bot' : `${from}’s seat`}${had ? `: ${had}` : ''}` : `${prof.name} sat down`); }
+      else {
+        if (this.players.length >= 8) return 'That table is full'; p = { id: prof.id, bot: false }; this.players.push(p);
+        if (g && GAMES[g.key].late) { g.ids.push(p.id); GAMES[g.key].late(g.st, p.id, this.ctx(now)); this.tell(`${prof.name} is in${g.key === 'poker' ? ' with a fresh 1,500 chips' : ''}`); } else this.tell(g ? `${prof.name} is watching until the next game` : `${prof.name} sat down`);
+      }
+    }
+    Object.assign(p, { name: prof.name, member: prof.member, look: prof.look, on: true, left: false }); const h = this.host && this.p(this.host); if (!this.owner) this.owner = p.id; if (!h || h.bot || !h.on || this.owner === p.id) this.host = p.id; this.bump();
   }
   bump() { this.rev++; this.touched = Date.now(); }
   leave(id, gone) {
-    const p = this.p(id); if (!p) return; if (gone && !(this.game && this.game.ids.includes(id))) this.players = this.players.filter(q => q !== p); else { p.on = false; p.offAt = Date.now(); if (gone) p.left = true; }
-    if (this.host === id) { const n = this.players.find(q => !q.bot && q.on); if (n) this.host = n.id; } this.bump();
+    const p = this.p(id), g = this.game; if (!p) return; const held = g && g.ids.includes(id), had = this.standing(id);
+    if (gone && !held) this.players = this.players.filter(q => q !== p); else { p.on = false; p.offAt = Date.now(); if (gone) p.left = true; } delete this.votes[id];
+    if (gone) { this.tell(`${p.name} left${held ? `. ${had ? had[0].toUpperCase() + had.slice(1) : 'The seat'} kept for them` : ''}`); if (this.host === id) this.handOver(); } this.bump();
   }
-  addBot(m) { if (this.players.length >= 8) return; const used = new Set(this.players.map(p => p.member)); const c = CREW.find(q => q.id === m && !used.has(m)) || pick(CREW.filter(q => !used.has(q.id))); if (!c) return; this.players.push({ id: 'bot-' + c.id + rnd(1e6), name: c.name, member: c.id, look: (this.looks || {})[c.id] || c.look, bot: true, on: true }); this.bump(); }
+  handOver() { const n = this.players.find(q => !q.bot && q.on); if (n && n.id !== this.host) { this.host = n.id; this.bump(); } }
+  addBot(m, auto) { if (this.players.length >= 8) return; const used = new Set(this.players.map(p => p.member)); const c = CREW.find(q => q.id === m && !used.has(m)) || pick(CREW.filter(q => !used.has(q.id))); if (!c) return; const id = 'bot-' + c.id + rnd(1e6), g = this.game; this.players.push({ id, name: c.name, member: c.id, look: (this.looks || {})[c.id] || c.look, bot: true, on: true, ...(auto ? { auto: 1 } : {}) }); if (g && GAMES[g.key].late) { g.ids.push(id); GAMES[g.key].late(g.st, id, this.ctx(Date.now())); } this.bump(); }
   act(id, m, now) {
     const me = this.p(id); if (!me || !m || typeof m !== 'object') return; const host = id === this.host;
     if (m.t === 'throw') { if (this.p(m.to) && (THROW.includes(m.what) || has(EMOTE, m.what)) && !(me.lastFx > now - 700)) { me.lastFx = now; this.addFx(id, m.to, m.what); { const F = this.felt = this.felt || {}, a = F[id] = F[id] || [0, 0, 0, 0], b = F[m.to] = F[m.to] || [0, 0, 0, 0]; if (id !== m.to) { a[m.what === 'kiss' ? 2 : EMOTE[m.what] ? 0 : 1]++; if (!EMOTE[m.what] && m.what !== 'kiss') b[3]++; } } const t = this.p(m.to); if (t.bot && Math.random() < .6) this.later = { at: now + 2300 + rnd(900), from: t.id, to: id, what: pick(EMOTE[m.what] ? ['hat', 'cheers', 'clap'] : ['laugh', 'chicken', 'violin', 'clown', 'tomato']) }; } return; }
@@ -473,7 +503,7 @@ class Room {
     if (host && m.t === 'kick' && !this.game) { const b = this.p(m.id); if (b && b.bot) { this.players = this.players.filter(q => q !== b); this.bump(); } return; }
     if (m.t === 'vote') { if (m.g === null) delete this.votes[id]; else if (has(GAMES, m.g) && !(me.lastVote > now - 250)) { me.lastVote = now; this.votes[id] = m.g; if (!this.voteAt) this.voteAt = now + (this.game ? 40000 : 25000); } this.bump(); return this.count(now); }
     if (host && m.t === 'start' && has(GAMES, m.g)) return this.begin(m.g, now);
-    if (host && m.t === 'stop' && this.game) { this.game = null; this.votes = {}; this.voteAt = 0; this.sweep(); this.bump(); return; }
+    if (host && m.t === 'stop' && this.game) { this.game = null; this.votes = {}; this.voteAt = 0; this.sweep(); this.players = this.players.filter(p => !p.auto); this.bump(); return; }
     if (m.t === 'g' && this.game && this.game.ids.includes(id) && m.a && typeof m.a === 'object') { if (GAMES[this.game.key].act(this.game.st, id, m.a, this.ctx(now))) { this.bump(); this.finish(); } }
   }
   /* Choosing a game. One person alone just starts it. With friends at the table everyone votes; more than half settles it at once,
@@ -486,23 +516,24 @@ class Room {
     if (who.length * 2 > V.length || (!this.game && cast === V.length)) return this.begin(g, now);
     if (this.voteAt && now >= this.voteAt) { if (!this.game) return this.begin(g, now); this.votes = {}; this.voteAt = 0; this.bump(); }
   }
-  begin(g, now) { const G = GAMES[g]; this.game = null; this.votes = {}; this.voteAt = 0; this.sweep(); while (this.players.length < G.min) this.addBot(); this.result = null; this.game = { key: g, ids: this.players.map(p => p.id), st: null }; this.hist.push(g); if (this.hist.length > 60) this.hist.shift(); this.game.st = G.init(this.ctx(now)); this.nextBot = {}; this.bump(); }
+  begin(g, now) { const G = GAMES[g]; this.game = null; this.votes = {}; this.voteAt = 0; this.sweep(); this.players = this.players.filter(p => !p.auto); while (this.players.length < G.min) this.addBot(null, 1); this.result = null; this.game = { key: g, ids: this.players.map(p => p.id), st: null }; this.hist.push(g); if (this.hist.length > 60) this.hist.shift(); this.game.st = G.init(this.ctx(now)); this.nextBot = {}; this.bump(); }
   addFx(from, to, what) { this.fx.push({ from, to, what, k: this.fxk = (this.fxk || 0) + 1 }); this.fx = this.fx.slice(-6); this.bump(); }
   sweep() { this.players = this.players.filter(p => p.bot || !p.left); }
   finish() { const g = this.game; if (!g || !g.st.over) return; const st = g.st; this.result = { key: g.key, rank: st.rank.filter(r => this.p(r.id)).map(r => { const p = this.p(r.id); return { ...r, name: p.name, look: p.look, member: p.member, bot: p.bot }; }), unit: st.unit || 'points', why: st.why || '', low: st.low || 0, first: st.first || null, n: (this.result ? this.result.n : 0) + 1, tally: st.tally || null, grid: st.grid || null }; if (this.onWin) { const t = st.rank[0]; this.result.rank.filter(r => (st.first ? r.id === st.first : r.score === t.score) && !r.bot).forEach(r => this.onWin(r)); } if (this.onMatch) this.onMatch(this, this.result, this.felt || {}); this.felt = {}; this.game = null; this.sweep(); this.bump(); }
   tick(now) {
-    if (this.voteAt) this.count(now);
+    if (this.voteAt) this.count(now); const h = this.p(this.host); if (h && !h.on && now - (h.offAt || 0) > GRACE) this.handOver(); if (!this.game && this.players.some(p => !p.bot && !p.on && now - (p.offAt || 0) > 120000)) { this.players = this.players.filter(p => p.bot || p.on || now - (p.offAt || 0) <= 120000); this.bump(); }
     if (this.later && now >= this.later.at) { const l = this.later; this.later = null; if (this.p(l.from) && this.p(l.to)) this.addFx(l.from, l.to, l.what); }
     const g = this.game; if (g && g.key === 'poker' && g.st.ph === 'show' && this.pkNo !== g.st.no) { this.pkNo = g.st.no; const r = (g.st.res || [])[0], w = r && this.p(r.id), b = pick(this.players.filter(p => p.bot && p !== w && g.ids.includes(p.id) && !g.st.fold[p.id])) , f = Math.random(); if (w && b && r.name && f < .4) this.later = w.bot && f < .2 ? { at: now + 900, from: w.id, to: b.id, what: pick(['atm', 'violin', 'laugh', 'fish']) } : { at: now + 900, from: b.id, to: w.id, what: pick(['clap', 'hat', 'cheers']) }; }
     if (!g || !this.players.some(p => !p.bot && p.on)) { if (g && g.st.dl) g.st.dl += now - (this.last || now); this.last = now; return; } this.last = now;
     const G = GAMES[g.key], ctx = this.ctx(now); if (G.tick(g.st, ctx)) this.bump(); if (g.st.over) return this.finish();
-    for (const id of g.ids) { const p = this.p(id); if (!p) continue; if (!p.bot && (G.simul || seated(p, now))) continue; if (now < (this.nextBot[id] || 0)) continue; this.nextBot[id] = now + (G.simul ? 700 : 850 + rnd(350)); const quick = G.simul && g.st.ans && ctx.humans.length && ctx.humans.every(h => g.st.ans[h] !== undefined); let a; for (let i = quick ? 9 : 1; i-- && !a;) a = G.bot(g.st, id, ctx); if (quick) this.nextBot[id] = now + 250 + rnd(700); if (a && G.act(g.st, id, a, ctx)) { if (g.key === 'golf') this.nextBot[id] += rnd(900); if (g.key === 'beef' && a.t === 'attack') this.nextBot[id] += 900 + this.fightMs(g.st.last); this.bump(); if (g.st.over) return this.finish(); if (!G.simul) break; } }
+    for (const id of g.ids) { const p = this.p(id); if (!p) continue; if (!p.bot && (G.simul || seated(p, now))) continue; if (now < (this.nextBot[id] || 0)) continue; this.nextBot[id] = now + (G.simul ? 700 : 850 + rnd(350)); const quick = G.simul && g.st.ans && ctx.humans.length && ctx.humans.every(h => g.st.ans[h] !== undefined); let a; if (!p.bot) a = (G.away || G.bot)(g.st, id, ctx); else for (let i = quick ? 9 : 1; i-- && !a;) a = G.bot(g.st, id, ctx); if (quick) this.nextBot[id] = now + 250 + rnd(700); if (a && G.act(g.st, id, a, ctx)) { if (g.key === 'golf') this.nextBot[id] += rnd(900); if (g.key === 'beef' && a.t === 'attack') this.nextBot[id] += 900 + this.fightMs(g.st.last); this.bump(); if (g.st.over) return this.finish(); if (!G.simul) break; } }
   }
   fightMs(L) { return L && L.seq ? U_FIGHT(L.seq.length) * (L.seq.length - 1) : 0; }
   view(id, now) {
-    const g = this.game; return { code: this.code, host: this.host, players: this.players.map(({ id, name, member, look, bot, on }) => ({ id, name, member, look, bot, on })), fx: this.fx, chat: this.chat, result: this.result, votes: this.voteAt ? this.votes : null, voteLeft: this.voteAt ? Math.max(0, this.voteAt - now) : 0, rec: recommend(this), game: g ? { key: g.key, ids: g.ids, left: Math.max(0, g.st.dl - now), v: GAMES[g.key].view(g.st, id, this.ctx(now)) } : null };
+    const g = this.game; return { code: this.code, host: this.host, news: this.news || null, players: this.players.map(({ id, name, member, look, bot, on, left }) => ({ id, name, member, look, bot, on, left: !!left })), fx: this.fx, chat: this.chat, result: this.result, votes: this.voteAt ? this.votes : null, voteLeft: this.voteAt ? Math.max(0, this.voteAt - now) : 0, rec: recommend(this), game: g ? { key: g.key, ids: g.ids, left: Math.max(0, g.st.dl - now), v: GAMES[g.key].view(g.st, id, this.ctx(now)) } : null };
   }
-  toJSON() { const { code, players, host, game, recent, hist, rev, result } = this; return { code, players, host, game, recent, hist, rev, result }; }
+  toJSON() { const { code, players, host, owner, game, recent, hist, rev, result } = this; return { code, players, host, owner, game, recent, hist, rev, result }; }
+  wake(now) { const st = this.game && this.game.st; for (const p of this.players) if (!p.bot && p.on) { p.on = false; p.offAt = now; } if (st) { const lag = now + 15000 - (st.dl || 0); if (lag > 0) st.dl = now + 15000; if (st.offer) st.offer.dl = now + 15000; } this.last = now; return this; }   // a table that comes back after the server slept: nobody is timed out
 }
 const profile = (o) => { o = o || {}; const m = CREW.find(c => c.id === o.member); return { id: String(o.id || '').replace(/[^\w-]/g, '').slice(0, 40), member: m ? m.id : 'guest', name: m ? m.name : (String(o.name || 'Guest').replace(/[<>&"]/g, '').trim().slice(0, 14) || 'Guest'), look: clean(o.look || (m && m.look)) }; };
 

@@ -6,7 +6,7 @@
 (function (root) {
 'use strict';
 const mq = matchMedia('(prefers-reduced-motion: reduce)'); let pref = null; try { pref = localStorage.getItem('usuals-motion'); } catch (e) {}
-const calm = { get matches() { return pref !== 'on' && mq.matches; }, asked: () => mq.matches, on() { pref = 'on'; try { localStorage.setItem('usuals-motion', 'on'); } catch (e) {} } }; document.documentElement.classList.toggle('calm', calm.matches);
+const calm = { get matches() { return pref === 'off'; }, asked: () => mq.matches, set(on) { pref = on ? 'on' : 'off'; try { localStorage.setItem('usuals-motion', pref); } catch (e) {} } }; document.documentElement.classList.toggle('calm', calm.matches);
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t, ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, out = t => 1 - Math.pow(1 - t, 3), hump = (t, a, b) => t <= 0 || t >= 1 ? 0 : t < a ? ease(t / a) : t > b ? ease((1 - t) / (1 - b)) : 1;
 const noise = (s, t) => Math.sin(t * 1.13 + s * 7.1) * .5 + Math.sin(t * .47 + s * 3.7) * .32 + Math.sin(t * 2.31 + s * 1.3) * .18;
@@ -123,7 +123,7 @@ class Rig {
     if (this.dna) { const T = now / 1000 * 1.5, c = this.dna.children, W = i => 11 * Math.cos(i * .62 + T); for (let i = 0; i < 11; i++) { const w = W(i); c[i].setAttribute('d', `M${f(-w)} ${-40 + i * 8}h${f(2 * w)}`); } for (let q = 0; q < 2; q++) { let d = ''; for (let i = 0; i < 21; i++) d += `${i ? 'L' : 'M'}${f((q ? -1 : 1) * 11 * Math.cos(i * .31 + T))} ${-40 + i * 4}`; c[11 + q].setAttribute('d', d); } }
   }
 }
-const io = new IntersectionObserver(es => es.forEach(e => { const r = rigs.get(e.target); if (r) { r.vis = e.isIntersecting; r.small = e.boundingClientRect.width < 74; r.box = null; } e.target.classList.toggle('off', !e.isIntersecting); }), { rootMargin: '40px' });
+const io = new IntersectionObserver(es => es.forEach(e => { const r = rigs.get(e.target); if (r) { r.vis = e.isIntersecting; r.small = e.boundingClientRect.width < 30; r.box = null; } e.target.classList.toggle('off', !e.isIntersecting); }), { rootMargin: '40px' });
 function adopt(n) { if (n.nodeType !== 1) return; const l = n.matches && n.matches('svg.av') ? [n] : n.getElementsByClassName ? [...n.getElementsByClassName('av')] : []; for (const e of l) { if (e.classList.contains('rig') && !rigs.has(e) && !calm.matches) rigs.set(e, new Rig(e)); io.observe(e); } }
 new MutationObserver(ms => { for (const m of ms) { m.addedNodes.forEach(adopt); m.removedNodes.forEach(n => { if (n.nodeType !== 1) return; for (const e of n.matches('svg.av') ? [n] : n.getElementsByClassName('av')) { rigs.delete(e); io.unobserve(e); } }); } }).observe(document.documentElement, { childList: true, subtree: true });
 addEventListener('scroll', () => rigs.forEach(r => r.box = null), { passive: true, capture: true }); addEventListener('resize', () => rigs.forEach(r => r.box = null));
@@ -172,16 +172,17 @@ const count = (el, a, b, d = 700) => { if (!el || a === b) return; const t0 = pe
 /* ---------- sound ---------- */
 let ac = null; const Sound = {
   on: false, play(n) {
+    if (window.Live) Live.beat(n);
     if (!this.on) return; if (navigator.vibrate && ({ hit: 1, kick: 1, save: 1, cup: 1, win: 1, wrong: 1, dice: 1 })[n]) navigator.vibrate(n === 'win' ? [20, 60, 30] : n === 'dice' ? [8, 60, 8, 60, 8] : 14); try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); const T = ac.currentTime, tone = (f, t, d, v = .12, type = 'sine', f2) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, T + t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, T + t + d); g.gain.setValueAtTime(v, T + t); g.gain.exponentialRampToValueAtTime(.0008, T + t + d); o.connect(g).connect(ac.destination); o.start(T + t); o.stop(T + t + d); }, hiss = (t, d, v, f, q = 1, f2) => { const b = ac.createBuffer(1, ac.sampleRate * d, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * (1 - i / x.length); const s = ac.createBufferSource(), F = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; F.type = 'bandpass'; F.frequency.setValueAtTime(f, T + t); if (f2) F.frequency.exponentialRampToValueAtTime(f2, T + t + d); F.Q.value = q; g.gain.value = v; s.connect(F).connect(g).connect(ac.destination); s.start(T + t); };
       ({ dice: () => [0, .13, .27, .36, .46, .55].forEach((t, i) => hiss(t, .045, .5 - i * .06, 2100 + i * 160, 3)), right: () => { tone(660, 0, .14); tone(990, .09, .24); }, wrong: () => tone(210, 0, .28, .14, 'triangle', 130), kick: () => { tone(150, 0, .14, .4, 'sine', 50); hiss(0, .05, .4, 900); }, net: () => hiss(0, .3, .35, 3200, .7), save: () => { tone(190, 0, .1, .35, 'sine', 80); }, crowd: () => hiss(0, 1.6, .22, 700, .5, 1000), putt: () => { tone(900, 0, .04, .16, 'triangle'); hiss(0, .03, .3, 2600, 2); }, cup: () => { tone(420, 0, .06, .16, 'triangle'); tone(310, .07, .1, .13, 'triangle'); }, splash: () => hiss(0, .5, .45, 900, .6, 380), place: () => { tone(320, 0, .05, .16, 'triangle'); hiss(0, .03, .3, 1500, 2); }, card: () => hiss(0, .09, .2, 4200, .8), win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .11, .32, .1)), sink: () => tone(420, 0, 1.4, .06, 'sine', 90), hit: () => { hiss(0, .14, .5, 500, .8); tone(120, 0, .12, .25, 'sine', 60); }, key: () => hiss(0, .025, .16, 2500, 2) }[n] || (() => {}))();
     } catch (e) { this.on = false; }
   } };
 
 /* ---------- the clock ---------- */
-const Q = { q: 1, n: 0 }, hooks = new Set(); let prev = performance.now(), frame = 0, slow = 0, skip = 1;
+const Q = { q: 1, n: 0 }, hooks = new Set(); let prev = performance.now(), frame = 0, slow = 0, skip = 1, calmFor = 0, ups = 0;
 function loop(now) {
-  const raw = now - prev; prev = now; const dt = Math.min(.05, raw / 1000); frame++; slow = slow * .95 + (raw > 42 ? 1 : 0) * .05; if (frame % 45 === 0) { skip = slow > .85 ? 3 : slow > .5 ? 2 : 1; if (slow > .45 && Q.q > .5) { Q.q = Math.max(.5, Q.q - .2); Q.n++; } }   // drop to half rate for avatars on slow machines
-  let i = 0; for (const r of rigs.values()) { if (!r.vis) continue; i++; const every = r.small ? 3 : skip; if ((frame + i) % every) continue; r.tick(now, Math.min(.12, raw / 1000 * every)); }
+  const raw = now - prev; prev = now; const dt = Math.min(.05, raw / 1000); frame++; slow = slow * .95 + (raw > 42 ? 1 : 0) * .05; if (frame % 45 === 0) { skip = slow > .7 ? 2 : 1; if (slow > .45 && Q.q > .5 && now > 5000) { Q.q = Math.max(.5, Q.q - .2); Q.n++; calmFor = 0; } else if (slow < .03 && Q.q < 1 && ups < 3 && ++calmFor > 7) { Q.q = Math.min(1, Q.q + .2); Q.n++; ups++; calmFor = 0; } }   // drop to half rate for avatars on slow machines
+  let i = 0; for (const r of rigs.values()) { if (!r.vis) continue; i++; const every = r.small ? 2 : skip; if ((frame + i) % every) continue; r.tick(now, Math.min(.12, raw / 1000 * every)); }
   for (const h of hooks) h(now, dt); drawFx(dt); requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

@@ -49,6 +49,7 @@ const beef = {
     st.order.forEach((id, i) => { st.hand[id] = []; const m = mineT(st, id), w = m.map(t => 1 + 2 * [...ADJ[t]].filter(o => st.own[o] === id && IN[o] === IN[t]).length); for (let k = m.length; k < each + Math.floor(i / 2); k++) { let r = Math.random() * w.reduce((a, b) => a + b, 0), j = 0; while ((r -= w[j]) > 0 && j < m.length - 1) j++; st.n[m[j]]++; } }); return st;
   },
   cur: st => st.ph === 'mode' ? null : st.order[st.turn],
+  away(st, id) { if (st.order[st.turn] !== id || st.ph === 'mode') return; return st.ph === 'attack' ? { t: 'next' } : st.ph === 'move' ? { t: 'end' } : beef.bot(st, id); },   // an empty chair reinforces its borders and never starts a fight
   act(st, id, a, ctx) {
     if (!a) return; if (st.ph === 'mode') { if (a.t === 'mode' && id === ctx.host && has(MODES, a.m)) { startWar(st, ctx, a.m); return true; } return; } if (st.order[st.turn] !== id) return;
     const mine = t => typeof t === 'string' && has(st.own, t) && st.own[t] === id, H = st.hand[id], who = () => nameOf(ctx, id);
@@ -106,8 +107,9 @@ function best(cards) {                                                       // 
 const BL = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [250, 500], [400, 800], [600, 1200], [1000, 2000]], BUY = 1500, PT = 30000;
 const inHand = st => st.seats.filter(i => st.hole[i] && !st.fold[i]), canAct = st => inHand(st).filter(i => st.chips[i] > 0), nextSeat = (st, from, f) => { const n = st.seats.length, k = st.seats.indexOf(from); for (let i = 1; i <= n; i++) { const s = st.seats[(k + i) % n]; if (f(s)) return s; } return null; };
 const putIn = (st, id, n) => { n = Math.min(n, st.chips[id]); st.chips[id] -= n; st.bet[id] = (st.bet[id] || 0) + n; st.put[id] = (st.put[id] || 0) + n; return n; }, potOf = st => Object.values(st.put).reduce((a, b) => a + b, 0);
+const here = (st, ctx) => { const L = st.seats.filter(i => st.chips[i] > 0); return st.no ? L.filter(i => ctx.live.includes(i)) : L; };   // people who have left the table keep their chips and are simply not dealt in
 function deal(st, ctx) {
-  const live = st.seats.filter(i => st.chips[i] > 0); st.no++; st.lvl = Math.min(BL.length - 1, Math.floor((st.no - 1) / 6)); const [sb, bb] = BL[st.lvl]; st.btn = st.btn === null ? pick(live) : nextSeat(st, st.btn, s => st.chips[s] > 0);
+  st.idle = 0; const live = here(st, ctx); st.no++; st.lvl = Math.min(BL.length - 1, Math.floor((st.no - 1) / 6)); const [sb, bb] = BL[st.lvl]; st.btn = st.btn === null ? pick(live) : nextSeat(st, st.btn, s => live.includes(s));
   st.deck = shuffle([...Array(52).keys()]); st.board = []; st.hole = {}; st.fold = {}; st.bet = {}; st.put = {}; st.acted = {}; st.said = {}; st.res = null; st.shown = null; st.ph = 'pre'; live.forEach(i => st.hole[i] = [st.deck.pop(), st.deck.pop()]);
   const s1 = live.length === 2 ? st.btn : nextSeat(st, st.btn, s => st.hole[s]), s2 = nextSeat(st, s1, s => st.hole[s]); putIn(st, s1, sb); putIn(st, s2, bb); st.said[s1] = 'Small blind'; st.said[s2] = 'Big blind'; st.top = bb; st.min = bb; st.bl = [sb, bb]; st.cur = nextSeat(st, s2, s => st.hole[s] && st.chips[s] > 0); st.wait = 0; st.dl = ctx.now + PT + 1500; if (canAct(st).length < 2 && (!st.cur || st.bet[st.cur] >= st.top)) st.wait = ctx.now + 1200, st.cur = null;
 }
@@ -131,7 +133,8 @@ const NERVE = { max: 1.150, greg: 1.350, brusca: .95, udi: .85, giac: 1.050, mic
 const poker = {
   name: 'The Card Room', min: 2, max: 8,
   init(ctx) { const st = { seats: shuffle(ctx.ids), chips: {}, btn: null, no: 0, log: [], out: [], cur: null }; st.seats.forEach(i => st.chips[i] = BUY); deal(st, ctx); return st; },
-  cur: st => st.cur,
+  cur: st => st.cur, late(st, id) { st.seats.push(id); st.chips[id] = BUY; },
+  away: (st, id) => st.cur === id ? { t: st.top > (st.bet[id] || 0) ? 'fold' : 'call' } : undefined,
   act(st, id, a, ctx) {
     if (!a || id !== st.cur || !st.hole[id]) return; const need = st.top - (st.bet[id] || 0), all = (st.bet[id] || 0) + st.chips[id];
     if (a.t === 'fold') { if (need <= 0) return; st.fold[id] = 1; st.said[id] = 'Fold'; } else if (a.t === 'call') { const n = putIn(st, id, Math.max(0, need)); st.said[id] = !need ? 'Check' : st.chips[id] ? `Call ${n}` : 'All in'; }
@@ -139,7 +142,7 @@ const poker = {
     st.acted[id] = 1; moveOn(st, ctx); return true;
   },
   tick(st, ctx) {
-    if (st.ph === 'show') { if (ctx.now < st.dl) return; st.seats.filter(i => !st.chips[i] && !st.out.includes(i)).sort((a, b) => st.put[a] - st.put[b]).forEach(i => { st.out.push(i); say(st, `${nameOf(ctx, i)} is out of chips`); }); const L = st.seats.filter(i => st.chips[i] > 0), hum = ctx.humans.filter(i => st.chips[i] > 0); if (L.length < 2 || (ctx.humans.length && !hum.length) || st.no >= 60) { st.over = 1; st.unit = 'chips'; st.why = L.length < 2 ? `Every chip on the table after ${st.no} hands.` : ctx.humans.length && !hum.length ? 'The last human is out of chips.' : 'Sixty hands. Count your chips.'; st.rank = rankBy(st.chips).sort((a, b) => b.score - a.score || st.out.indexOf(b.id) - st.out.indexOf(a.id)); } else deal(st, ctx); return true; }
+    if (st.ph === 'show') { if (ctx.now < st.dl) return; st.seats.filter(i => !st.chips[i] && !st.out.includes(i)).sort((a, b) => st.put[a] - st.put[b]).forEach(i => { st.out.push(i); say(st, `${nameOf(ctx, i)} is out of chips`); }); const L = st.seats.filter(i => st.chips[i] > 0), all = st.seats.filter(i => ctx.players.some(p => p.id === i && !p.bot)), hum = all.filter(i => st.chips[i] > 0); if (L.length > 1 && hum.length && st.no < 60 && here(st, ctx).length < 2) { const n = !st.idle; st.idle = 1; st.dl = ctx.now + 1500; return n; } if (L.length < 2 || (ctx.humans.length && !hum.length) || st.no >= 60) { st.over = 1; st.unit = 'chips'; st.why = L.length < 2 ? `Every chip on the table after ${st.no} hands.` : ctx.humans.length && !hum.length ? 'The last human is out of chips.' : 'Sixty hands. Count your chips.'; st.rank = rankBy(st.chips).sort((a, b) => b.score - a.score || st.out.indexOf(b.id) - st.out.indexOf(a.id)); } else deal(st, ctx); return true; }
     if (st.wait) { if (ctx.now < st.wait) return; street(st, ctx); return true; } if (st.cur && ctx.now >= st.dl) { poker.act(st, st.cur, { t: st.top > (st.bet[st.cur] || 0) ? 'fold' : 'call' }, ctx); return true; }
   },
   bot(st, id, ctx) {
@@ -148,14 +151,14 @@ const poker = {
     if (s > 1.750 && r < .72 && raises < 3) return bet(.45 + Math.random() * .5); if (e > .8 && r < .5) return { t: 'raise', to: (st.bet[id] || 0) + st.chips[id] }; if (!need) return s > 1.250 && r < .5 || r < .07 * nv ? bet(.4 + Math.random() * .3) : { t: 'call' };
     if (need > st.chips[id] * .45 && e < .5 / nv && e < price + .16) return { t: 'fold' }; return e * nv > price + .03 || (need <= st.bl[1] && e > fair * .72) ? { t: 'call' } : r < .03 * nv && raises < 2 && st.chips[id] > pot ? bet(.8) : { t: 'fold' };
   },
-  view(st, me) { const sh = st.shown || []; const mine = st.hole[me], nm = mine && !st.fold[me] && st.board.length ? best(mine.concat(st.board))[1] : mine && !st.fold[me] && cr(mine[0]) === cr(mine[1]) ? `Pair of ${plural(cr(mine[0]))}` : ''; return { ph: st.ph, no: st.no, seats: st.seats, chips: st.chips, btn: st.btn, cur: st.cur, board: st.board, hole: Object.fromEntries(st.seats.filter(i => st.hole[i]).map(i => [i, i === me || sh.includes(i) ? st.hole[i] : null])), fold: st.fold, bet: st.bet, pot: potOf(st), top: st.top, min: st.min, bl: st.bl, up: 6 - (st.no - 1) % 6, said: st.said, res: st.res, names: st.ph === 'show' && st.names && st.shown ? st.names : {}, nm, log: st.log, len: st.ph === 'show' ? 7500 : PT }; },
+  view(st, me) { const sh = st.shown || []; const mine = st.hole[me], nm = mine && !st.fold[me] && st.board.length ? best(mine.concat(st.board))[1] : mine && !st.fold[me] && cr(mine[0]) === cr(mine[1]) ? `Pair of ${plural(cr(mine[0]))}` : ''; return { ph: st.ph, no: st.no, seats: st.seats, chips: st.chips, btn: st.btn, cur: st.cur, board: st.board, hole: Object.fromEntries(st.seats.filter(i => st.hole[i]).map(i => [i, i === me || sh.includes(i) ? st.hole[i] : null])), fold: st.fold, bet: st.bet, pot: potOf(st), top: st.top, min: st.min, bl: st.bl, up: 6 - (st.no - 1) % 6, said: st.said, res: st.res, names: st.ph === 'show' && st.names && st.shown ? st.names : {}, nm, idle: st.idle || 0, log: st.log, len: st.ph === 'show' ? 7500 : PT }; },
 };
 
 /* ================= knowledge games. Everyone answers at once: a question, then the answer. ================= */
 function rounds(o) {
   const ask = (st, ctx) => { st.i++; st.ph = 'ask'; st.ans = {}; st.q = o.make(st, ctx); ctx.mark(st.q.id); st.dl = ctx.now + (st.q.time || o.time); };
   return {
-    name: o.name, min: o.min || 1, max: 8, simul: 1,
+    name: o.name, min: o.min || 1, max: 8, simul: 1, late(st, id) { st.sc[id] = 0; st.run[id] = 0; },
     init(ctx) { const st = { i: -1, n: o.n, sc: {}, got: {}, used: [], run: {} }; ctx.ids.forEach(id => { st.sc[id] = 0; st.run[id] = 0; }); ask(st, ctx); return st; },
     act(st, id, a, ctx) { if (st.ph === 'show' && a.t === 'go') { st.rdy = st.rdy || {}; if (st.rdy[id]) return; st.rdy[id] = 1; return true; } if (st.ph !== 'ask' || has(st.ans, id)) return; const x = o.read(a, st.q); if (x === undefined) return; st.ans[id] = { x, left: Math.max(0, st.dl - ctx.now) }; return true; },
     tick(st, ctx) {

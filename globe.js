@@ -2,7 +2,7 @@
 (function (root) {
 'use strict';
 const { clamp, lerp, ease, TAU } = Motion, D = Math.PI / 180, { fitCanvas } = Scenes;
-const TONE = ['#cfc7a4', '#b5c4a0', '#d9bd94', '#a3bba6', '#cdb3a4', '#c3cdb8', '#bdb48f', '#e4e8e4', '#f1f4f4'], LAKE = '#7ba7ba';
+const TONE = ['#a99a5e', '#6f8f4e', '#c08a4a', '#4f8560', '#a86f52', '#83a067', '#8f8446', '#c9d3cf', '#eef4f6'], LAKE = '#1f5f7c';
 /* every outline as unit vectors, plus the circle that contains it so hidden ones cost nothing. Interiors are always on the right as you walk. */
 const ringOf = p => {
   const v = []; let x = 0, y = 0; for (let i = 0; i < p.length; i += 2) { x += p[i]; y += p[i + 1]; const a = x / 100 * D, b = y / 100 * D; v.push(Math.cos(b) * Math.sin(a), Math.sin(b), Math.cos(b) * Math.cos(a)); }
@@ -24,10 +24,10 @@ class Globe {
   get R() { return Math.min(this.w || 300, this.h || 300) * .455 * this.z; }
   basis() { const a = this.lo * D, b = this.la * D; return [Math.sin(a), Math.cos(a), Math.sin(b), Math.cos(b)]; }
   layers(w, h, key) {                                                       // the sky once per size, the sphere and its shading once ever: zooming only stretches them
-    this.bk = key; this.sky = document.createElement('canvas'); let c = fitCanvas(this.sky, w, h), g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#1d2a35'); g.addColorStop(1, '#101a22'); c.fillStyle = g; c.fillRect(0, 0, w, h); c.fillStyle = 'rgba(255,255,255,.5)'; for (let i = 0; i < 70; i++) c.fillRect((i * 97.3) % w, (i * 61.7 + i * i * 3.1) % h, i % 5 ? 1 : 1.600, i % 5 ? 1 : 1.600);
+    this.bk = key; this.sky = document.createElement('canvas'); let c = fitCanvas(this.sky, w, h), g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#0b1030'); g.addColorStop(1, '#04060f'); c.fillStyle = g; c.fillRect(0, 0, w, h); c.fillStyle = 'rgba(255,255,255,.5)'; for (let i = 0; i < 70; i++) c.fillRect((i * 97.3) % w, (i * 61.7 + i * i * 3.1) % h, i % 5 ? 1 : 1.600, i % 5 ? 1 : 1.600);
     if (this.sea) return; const N = 640, R = N / 2.240, m = N / 2, mk = () => { const v = document.createElement('canvas'); v.width = v.height = N; return [v, v.getContext('2d')]; };
-    [this.sea, c] = mk(); g = c.createRadialGradient(m, m, R * .97, m, m, R * 1.100); g.addColorStop(0, 'rgba(150,200,222,.55)'); g.addColorStop(1, 'rgba(150,200,222,0)'); c.fillStyle = g; c.beginPath(); c.arc(m, m, R * 1.100, 0, TAU); c.fill(); g = c.createRadialGradient(m - R * .35, m - R * .4, R * .1, m, m, R); g.addColorStop(0, '#8db4c4'); g.addColorStop(.7, '#6f9db1'); g.addColorStop(1, '#4b7489'); c.fillStyle = g; c.beginPath(); c.arc(m, m, R, 0, TAU); c.fill();
-    [this.shade, c] = mk(); g = c.createRadialGradient(m - R * .35, m - R * .4, R * .3, m, m, R); g.addColorStop(0, 'rgba(255,255,255,.12)'); g.addColorStop(.6, 'rgba(20,34,46,0)'); g.addColorStop(1, 'rgba(14,26,36,.42)'); c.fillStyle = g; c.beginPath(); c.arc(m, m, R, 0, TAU); c.fill();
+    [this.sea, c] = mk(); g = c.createRadialGradient(m, m, R * .97, m, m, R * 1.100); g.addColorStop(0, 'rgba(110,190,255,.75)'); g.addColorStop(1, 'rgba(110,190,255,0)'); c.fillStyle = g; c.beginPath(); c.arc(m, m, R * 1.100, 0, TAU); c.fill(); g = c.createRadialGradient(m - R * .35, m - R * .4, R * .1, m, m, R); g.addColorStop(0, '#2f86a8'); g.addColorStop(.6, '#135070'); g.addColorStop(1, '#062338'); c.fillStyle = g; c.beginPath(); c.arc(m, m, R, 0, TAU); c.fill();
+    [this.shade, c] = mk(); g = c.createRadialGradient(m - R * .35, m - R * .4, R * .3, m, m, R); g.addColorStop(0, 'rgba(255,255,255,.12)'); g.addColorStop(.6, 'rgba(20,34,46,0)'); g.addColorStop(1, 'rgba(2,6,16,.72)'); c.fillStyle = g; c.beginPath(); c.arc(m, m, R, 0, TAU); c.fill();
   }
   ball(c, v, w, h, R) { const k = R * 2.240 / 640, x = w / 2 - R * 1.120, y = h / 2 - R * 1.120, a = Math.max(0, -x / k), b = Math.max(0, -y / k), W = Math.min(640 - a, w / k), H = Math.min(640 - b, h / k); c.drawImage(v, a, b, W, H, x + a * k, y + b * k, W * k, H * k); }   // only the part on screen
   xy(la, lo) { const [sa, ca, sb, cb] = this.basis(), p = la * D, l = lo * D, x = Math.cos(p) * Math.sin(l), y = Math.sin(p), z = Math.cos(p) * Math.cos(l), X = x * ca - z * sa, Z = x * sa + z * ca; return [this.w / 2 + X * this.R, this.h / 2 - (y * cb - Z * sb) * this.R, y * sb + Z * cb]; }
